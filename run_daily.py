@@ -216,6 +216,32 @@ def main() -> int:
     deadline = time.monotonic() + args.wait_minutes * 60
     rows = None
 
+    # Repair known gaps BEFORE going after today's bulletin.
+    #
+    # This used to run last, and that ordering cost four days over
+    # Thanksgiving 2026. Wednesday 25/11 was recoverable from CME's web
+    # endpoints the whole time, but every run spent its full 25-minute
+    # budget polling for a bulletin that the holiday meant nobody had
+    # published, and only then got round to the repair.
+    #
+    # The window is about five trade days wide, so a gap that waits long
+    # enough is lost permanently. Nothing that can close one should sit
+    # behind a poll that may well fail. It also closes a worse hole: a
+    # fetch.FetchError below returns immediately, so before this a download
+    # outage - the 403s of October - stopped any repair from happening at
+    # all.
+    #
+    # Safe to run first: trade_days_back() already leaves the newest trade
+    # day to the bulletin, so this cannot grab the day the bulletin is
+    # about to deliver.
+    if not args.pdf_dir and not args.dry_run:
+        existing, seen = read_history()
+        repaired = catch_up(seen)
+        if repaired:
+            write_history(existing, repaired)
+            log(f"Wrote {len(repaired)} recovered row(s) before checking "
+                f"today's bulletin.")
+
     while True:
         if not args.pdf_dir and before_release():
             # Too early for the bulletin to be final. Wait rather than exit:
@@ -299,12 +325,7 @@ def main() -> int:
     if rows and not fresh and not upgraded:
         log("Today's rows are already recorded.")
 
-    # Repair history even when today produced nothing: a run that finds the
-    # bulletin still preliminary is exactly the run that should notice older
-    # gaps, while CME still serves them.
-    if not args.pdf_dir:
-        after = seen | {(r[0].strip().upper(), r[1].strip()) for r in fresh}
-        fresh += catch_up(after)
+    # The repair pass already ran, at the top of main().
 
     if not fresh and not upgraded:
         log("Nothing to write.")
