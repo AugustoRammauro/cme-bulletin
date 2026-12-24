@@ -223,6 +223,26 @@ def test_signal_rules(pct, oi, drth, expected):
     assert cb.signal(pct, oi, drth) == expected
 
 
+@pytest.mark.parametrize("pct,oi,drth,expected", [
+    # A missing input the rule needs means no verdict, NOT "Sideways".
+    # This is the December 2026 ES case: open interest went missing to a
+    # parsing fault and the rule published Sideways on days that were
+    # actually Bearish on open interest up 170,000.
+    (-0.90,  None, -1.0, ""),           # OI needed at this size, absent
+    (+0.90,  None, +1.0, ""),
+    (None,  +5000, +1.0, ""),           # no settlement: no direction at all
+    (-0.90, +5000, None, ""),           # the session veto cannot be applied
+    (None,   None, None, ""),
+
+    # ...but an input the rule does not consult may be absent freely.
+    (+0.10,  None, None, "Sideways"),   # inside quiet: decided on price alone
+    (-3.12,  None, -3.1, "Bearish"),    # above strong: OI is exempt anyway
+    (+2.00,  None, +1.5, "Bullish"),
+])
+def test_signal_is_blank_when_it_cannot_be_evaluated(pct, oi, drth, expected):
+    assert cb.signal(pct, oi, drth) == expected
+
+
 # ------------------------------------------------------- spreadsheet safety --
 
 @pytest.mark.parametrize("inst,month,expected", [

@@ -462,20 +462,42 @@ def signal(sett_pct, oi_change, d_rth,
     Delta RTH vetoes throughout: if the session itself travelled against the
     close-to-close change, the move happened overnight and the day's own
     trading did not confirm it.
+
+    MISSING INPUTS PRODUCE NO SIGNAL - an empty string, not "Sideways".
+    "Sideways" is a finding about the market, and a reader cannot tell one
+    that was reached from one that was invented because a cell was blank.
+    Three ES days in December 2026 lost their open interest to a parsing
+    fault and were published as Sideways; two of them had open interest
+    rising by over 170,000 on a falling settlement and were really Bearish.
+    The rule had no way to say "I could not tell", so it guessed, and the
+    guess was indistinguishable from an answer.
+
+    A test is only skipped when the rule genuinely does not consult it: a
+    day inside `quiet` is settled on the price alone, and a move at or above
+    `strong` is explicitly exempt from the open-interest check. Those still
+    return a verdict even if the other inputs are missing.
     """
     if sett_pct is None:
-        return "Sideways"
+        return ""                              # no direction can be derived
     if abs(sett_pct) < quiet:
-        return "Sideways"
+        return "Sideways"                      # decided on price alone
 
     direction = 1 if sett_pct > 0 else -1
     call = "Bullish" if direction > 0 else "Bearish"
 
-    if d_rth is not None and d_rth != 0 and (d_rth > 0) != (direction > 0):
+    # The session veto only ever downgrades, so issuing a call without being
+    # able to apply it would overstate what is known.
+    if d_rth is None:
+        return ""
+    if d_rth != 0 and (d_rth > 0) != (direction > 0):
         return "Sideways"                      # overnight gap, not session-driven
+
     if abs(sett_pct) >= strong:
-        return call
-    if oi_change is None or oi_change <= 0:
+        return call                            # open interest is not consulted
+
+    if oi_change is None:
+        return ""                              # confirmation needed, unavailable
+    if oi_change <= 0:
         return "Sideways"                      # covering / liquidation / flat
     return call
 
